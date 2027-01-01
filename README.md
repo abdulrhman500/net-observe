@@ -55,7 +55,7 @@ sudo apt install build-essential clang llvm libbpf-dev libelf-dev zlib1g-dev lib
 ## Quick start
 
 ```bash
-git clone https://github.com/OWNER/net-observe.git
+git clone https://github.com/abdulrhman500/net-observe.git
 cd net-observe
 tools/get-geoip.sh                      # free GeoIP database, ~125 MB, into data/
 sudo groupadd -f netobserve && sudo usermod -aG netobserve "$USER"   # then log out and in once
