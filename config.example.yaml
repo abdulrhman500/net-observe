@@ -1,0 +1,23 @@
+# Net-Observe service config: /etc/net-observe/config.yaml
+# Must be owned by root and not writable by others: the service runs as root
+# and refuses a config a normal user could change. ./net-observe installs it.
+# The service never writes this file.
+
+home:              # where "home laptop" is drawn on the world map; remove both lines to hide it
+  lat: 0.0         # your latitude, e.g. 48.8566
+  lon: 0.0         # your longitude, e.g. 2.3522
+
+geoip:
+  path: /var/lib/net-observe/dbip-city-lite.mmdb   # tools/get-geoip.sh downloads it; net-observe installs it here
+
+history:
+  retention: 1h    # how far back you can look (60s..24h); older data is deleted
+  max_disk_mb: 200 # cap for the history file; the oldest data goes first
+  file: /var/lib/net-observe/history.bin   # saved every 60 s and on stop (root only, 0600)
+
+capture:
+  max_flows: 65536 # flows tracked at once in the kernel (~10 MB)
+
+socket:
+  path: /run/net-observe/net-observe.sock
+  group: netobserve   # users in this group may open the UI

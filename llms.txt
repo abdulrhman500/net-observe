@@ -1,0 +1,23 @@
+# Net-Observe
+
+> Linux network traffic observer: an eBPF service counts packets and bytes per remote IP, port, protocol and program, and a desktop app shows them on a live world map, a LAN map and stats tables per country, city, domain and IP. Local only, GPL-2.0.
+
+Net-Observe has a root service, `netobsd` (C, libbpf, cgroup_skb + fentry eBPF programs), and a user app, `netobs-ui` (C, raylib). They talk over a Unix socket with a line-based text protocol. Hostnames come from DNS answers and TLS SNI; geolocation from a local DB-IP Lite database. History is kept in 10-second buckets and survives restarts.
+
+## Docs
+
+- [README](README.md): features, install, quick start, security
+- [Architecture](docs/ARCHITECTURE.md): eBPF programs, maps, service loop, store, history, UI, security model, limits
+- [Socket protocol](docs/PROTOCOL.md): commands PING, SNAP, LAN and every field of the answer
+- [Configuration](docs/CONFIG.md): every config key, defaults and allowed values
+
+## Contributing
+
+- [AGENTS.md](AGENTS.md): build/test commands, code layout, hard rules for changes
+- [CONTRIBUTING.md](CONTRIBUTING.md): dependencies, tests, style, pull requests
+- [SECURITY.md](SECURITY.md): reporting vulnerabilities, threat model
+
+## Optional
+
+- [Example config](config.example.yaml)
+- [Demo service](tools/demo-service.py): fake server for UI work without root

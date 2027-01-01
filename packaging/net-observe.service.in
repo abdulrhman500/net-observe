@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Net-Observe capture service. Installed by `make install`.
+[Unit]
+Description=Net-Observe: per-program network traffic observer (eBPF)
+Documentation=https://github.com/OWNER/net-observe
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=@SBINDIR@/netobsd -c /etc/net-observe/config.yaml
+Restart=on-failure
+# SIGTERM makes netobsd save its history and detach cleanly
+KillSignal=SIGTERM
+TimeoutStopSec=15
+StateDirectory=net-observe
+StateDirectoryMode=0755
+RuntimeDirectory=net-observe
+RuntimeDirectoryMode=0755
+NoNewPrivileges=yes
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

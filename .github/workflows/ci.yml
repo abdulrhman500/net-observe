@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-test:
+    runs-on: ubuntu-24.04
+    env:
+      RAYLIB_VERSION: "5.5"
+      BPFTOOL_VERSION: "v7.5.0"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential clang llvm libclang-rt-18-dev libbpf-dev libelf-dev zlib1g-dev \
+            libmaxminddb-dev libyaml-dev libx11-dev libxi-dev cmake \
+            libgl1-mesa-dev libxrandr-dev libxinerama-dev libxcursor-dev
+
+      - name: Install bpftool
+        run: |
+          curl -fsSL -o /tmp/bpftool.tgz \
+            "https://github.com/libbpf/bpftool/releases/download/${BPFTOOL_VERSION}/bpftool-${BPFTOOL_VERSION}-amd64.tar.gz"
+          sudo tar -xzf /tmp/bpftool.tgz -C /usr/local/bin
+          sudo chmod +x /usr/local/bin/bpftool
+          bpftool version
+          test -r /sys/kernel/btf/vmlinux
+
+      - name: Cache raylib
+        id: raylib-cache
+        uses: actions/cache@v4
+        with:
+          path: /tmp/raylib-install
+          key: raylib-${{ env.RAYLIB_VERSION }}-ubuntu-24.04
+
+      - name: Build raylib
+        if: steps.raylib-cache.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 --branch "$RAYLIB_VERSION" https://github.com/raysan5/raylib.git /tmp/raylib
+          cmake -S /tmp/raylib -B /tmp/raylib/build -DBUILD_SHARED_LIBS=ON -DBUILD_EXAMPLES=OFF \
+                -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/tmp/raylib-install
+          cmake --build /tmp/raylib/build -j"$(nproc)" --target install
+
+      - name: Install raylib
+        run: |
+          sudo cp -a /tmp/raylib-install/. /usr/local/
+          sudo ldconfig
+
+      - name: Build
+        run: make -j"$(nproc)" all
+
+      - name: Unit tests
+        run: make test
+
+      - name: Fuzz parsers (short run)
+        run: make fuzz-run FUZZ_RUNS=200000
+
+      - name: Script syntax
+        run: |
+          bash -n net-observe tools/get-geoip.sh
+          python3 -m py_compile tests/smoke.py tools/demo-service.py tools/mkcoast.py tools/mkseeds.py

@@ -1,0 +1,102 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-only
+# One command for Net-Observe: build, start the service (root), open the UI
+# (you), and stop the service when the UI window closes.
+#
+#   ./net-observe            use /etc/net-observe/config.yaml (installed on first run)
+#   ./net-observe my.yaml    use another config (must be root-owned, see below)
+#
+# The service runs as root, so the files it trusts must be changeable by root
+# only. On first run this script installs, with sudo:
+#   ./config.yaml (or config.example.yaml)  ->  /etc/net-observe/config.yaml
+#   data/dbip-city-lite.mmdb                ->  /var/lib/net-observe/dbip-city-lite.mmdb
+# Edit the config later with:  sudoedit /etc/net-observe/config.yaml
+#
+# Service log: build/netobsd.log
+set -euo pipefail
+cd "$(dirname "$(readlink -f "$0")")"
+
+ETC_CONFIG=/etc/net-observe/config.yaml
+GEO_DB=/var/lib/net-observe/dbip-city-lite.mmdb
+CONFIG=${1:-$ETC_CONFIG}
+LOG=build/netobsd.log
+PIDFILE=/run/net-observe/netobsd.pid   # root-only folder: nobody else can plant a pid for "sudo kill"
+
+say()  { printf '\033[1;36m[net-observe]\033[0m %s\n' "$*"; }
+die()  { printf '\033[1;31m[net-observe]\033[0m %s\n' "$*" >&2; exit 1; }
+
+# 1. build (quiet when nothing changed)
+make -s all || die "build failed (see the errors above)"
+
+# 2. sudo once (kept alive below), then the root-owned files
+sudo -v || die "sudo failed"
+if [[ ! -f $CONFIG ]]; then
+	[[ $CONFIG == "$ETC_CONFIG" ]] || die "config file not found: $CONFIG"
+	src=config.example.yaml
+	[[ -f config.yaml ]] && src=config.yaml
+	sudo install -D -m 0644 -o root -g root "$src" "$ETC_CONFIG"
+	sudo sed -i "s|^\(  path: \)data/dbip-city-lite.mmdb|\1$GEO_DB|" "$ETC_CONFIG"
+	say "installed $src as $ETC_CONFIG (edit with: sudoedit $ETC_CONFIG)"
+fi
+if ! sudo test -f "$GEO_DB"; then
+	if [[ -f data/dbip-city-lite.mmdb ]]; then
+		sudo install -D -m 0644 -o root -g root data/dbip-city-lite.mmdb "$GEO_DB"
+		say "installed the GeoIP database as $GEO_DB"
+	else
+		say "no GeoIP database: the map will show no locations. Get it with: tools/get-geoip.sh"
+	fi
+fi
+SOCK=$(awk '/^socket:/{s=1;next} /^[^ #]/{s=0} s && $1=="path:"{print $2; exit}' "$CONFIG")
+SOCK=${SOCK:-/run/net-observe/net-observe.sock}
+GROUP=$(awk '/^socket:/{s=1;next} /^[^ #]/{s=0} s && $1=="group:"{print $2; exit}' "$CONFIG")
+GROUP=${GROUP:-netobserve}
+
+# 3. the UI runs as you, so you must be in the socket's group
+if ! id -nG | tr ' ' '\n' | grep -qx "$GROUP"; then
+	if getent group "$GROUP" >/dev/null && getent group "$GROUP" | cut -d: -f4 | tr ',' '\n' | grep -qx "$USER"; then
+		die "you were added to group '$GROUP' after logging in: log out and back in once, then run this again"
+	fi
+	die "you are not in group '$GROUP'. Run:  sudo groupadd -f $GROUP && sudo usermod -aG $GROUP \$USER   then log out and in"
+fi
+
+# 4. keep sudo alive while we run
+( while sleep 50; do sudo -n true 2>/dev/null || exit; done ) &
+KEEPALIVE=$!
+
+if [[ -f $PIDFILE ]] && sudo kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
+	die "netobsd is already running (pid $(cat "$PIDFILE")). Stop it:  sudo kill $(cat "$PIDFILE")"
+fi
+
+cleanup() {
+	trap - EXIT INT TERM
+	if [[ -f $PIDFILE ]]; then
+		local pid; pid=$(cat "$PIDFILE")
+		if sudo -n kill -0 "$pid" 2>/dev/null || sudo kill -0 "$pid" 2>/dev/null; then
+			say "stopping netobsd (pid $pid)"
+			sudo kill -TERM "$pid" 2>/dev/null || true
+			for _ in $(seq 50); do sudo kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
+		fi
+		sudo rm -f "$PIDFILE"
+	fi
+	kill "$KEEPALIVE" 2>/dev/null || true
+}
+trap cleanup EXIT INT TERM
+
+# 5. start the service in the background; `exec` keeps the pid we record
+say "starting netobsd (log: $LOG)"
+: > "$LOG"
+sudo sh -c 'mkdir -p -m 0755 /run/net-observe && echo $$ > "$1" && exec ./build/netobsd -c "$2"' sh "$PIDFILE" "$CONFIG" >>"$LOG" 2>&1 &
+
+# 6. wait up to 15 s for its socket; stop early if it died
+for i in $(seq 150); do
+	[[ -S $SOCK ]] && break
+	if (( i > 5 )) && [[ -f $PIDFILE ]] && ! sudo kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
+		echo; tail -n 40 "$LOG"; die "netobsd stopped while starting (last lines of $LOG above)"
+	fi
+	sleep 0.1
+done
+[[ -S $SOCK ]] || { tail -n 40 "$LOG"; die "no socket at $SOCK after 15 s"; }
+say "netobsd is up; opening the UI (close the window to stop everything)"
+
+# 7. the UI, as you. When it exits, cleanup stops the service.
+./build/netobs-ui "$SOCK" || true
