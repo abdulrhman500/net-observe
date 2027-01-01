@@ -459,6 +459,15 @@ static void fire_arrow(Host *h, int out, int is_lan)
 	}
 }
 
+/* Point at t (0..1) on a quadratic Bezier curve. Our own copy: raylib renamed
+ * its version between 5.5 and 6.x, and this must build with both. */
+static Vector2 bezier2(Vector2 a, Vector2 c, Vector2 b, float t)
+{
+	float u = 1 - t;
+	return (Vector2){ u * u * a.x + 2 * u * t * c.x + t * t * b.x,
+			  u * u * a.y + 2 * u * t * c.y + t * t * b.y };
+}
+
 static void draw_arrow(Vector2 home, Vector2 far, Arrow *a)
 {
 	float t = (float)((GetTime() - a->t0) / ARROW_S);
@@ -471,11 +480,11 @@ static void draw_arrow(Vector2 home, Vector2 far, Arrow *a)
 	Color faint = Fade(col, 0.35f * (1 - t));
 	Vector2 prev = p1;
 	for (int s = 1; s <= 24; s++) {
-		Vector2 q = GetSplinePointBezierQuadratic(p1, c2, p3, s / 24.0f);
+		Vector2 q = bezier2(p1, c2, p3, s / 24.0f);
 		DrawLineEx(prev, q, 1.5f, faint);
 		prev = q;
 	}
-	Vector2 head = GetSplinePointBezierQuadratic(p1, c2, p3, t);
+	Vector2 head = bezier2(p1, c2, p3, t);
 	DrawCircleV(head, 4, col);
 }
 
